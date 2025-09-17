@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Boarding Pass</title>
+  <link rel="stylesheet" href="style.css" />
+
+  <!-- Preloads de vídeo -->
+  <link rel="preload" href="loop.mp4" as="video" type="video/mp4">
+  <link rel="preload" href="full.mp4" as="video" type="video/mp4">
+
+  <!-- Velo inicial para evitar fondo negro antes de cargar el loop -->
+  <style id="bp-hide">
+    body > *:not(#loopVideo):not(#fullVideo):not(#tv){ opacity:0; transition: opacity .18s linear; }
+  </style>
+</head>
+<body>
+
+<script>
+/* Quita el velo cuando el loop esté listo */
+document.addEventListener('DOMContentLoaded', function(){
+  var v = document.getElementById('loopVideo');
+  var veil = document.getElementById('bp-hide');
+  function reveal(){ if (!veil) return; try{ veil.parentNode.removeChild(veil);}catch(e){} }
+  if (v){
+    try { if (v.readyState >= 2) { reveal(); return; } } catch(e){}
+    v.addEventListener('canplay', reveal, { once:true });
+    setTimeout(reveal, 900);
+    try { v.muted = true; v.playsInline = true; v.autoplay = true; v.loop = true; v.play?.(); } catch(e){}
+  } else { reveal(); }
+});
+</script>
+
+<!-- Reasegurar autoplay del loop -->
+<script>
+document.addEventListener('DOMContentLoaded', function(){
+  var v = document.getElementById('loopVideo');
+  if (!v) return;
+  try { v.muted = true; v.playsInline = true; v.autoplay = true; v.loop = true; v.play?.(); } catch(e){}
+});
+</script>
+
+<!-- VIDEOS: loop (fondo) + full (overlay) -->
+<video id="loopVideo" style="position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;display:block;" src="loop.mp4" muted playsinline autoplay preload="auto" loop fetchpriority="high"></video>
+<div class="bg-dim" aria-hidden="true"></div>
+<video id="fullVideo" playsinline muted style="position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;display:none;opacity:0;" src="full.mp4" preload="auto"></video>
+
+<!-- OVERLAY BLANCO (si lo quieres usar en algún momento) -->
+<div id="thanksOverlay" class="thanks" hidden>
+  <div class="center">
+    <h1>Muchas gracias por confirmar</h1>
+    <p>Revisa tu email para más detalles.</p>
+  </div>
+</div>
+
+<!-- TARJETA / BOARDING PASS -->
+<main class="wrap">
+  <div class="card">
+    <header class="row">
+      <div class="chip"></div>
+      <div class="logo">BOARDING</div>
+    </header>
+
+    <div class="brand">Jeylabbb</div>
+
+    <section class="potential">
+      <div class="chip pill"><span class="k">from</span><span class="v">0%</span></div>
+      <div class="arrow">→</div>
+      <div class="chip pill"><span class="k">to</span><span class="v">999% de tu potencial</span></div>
+    </section>
+
+    <!-- ======== FORMULARIO MAILERLITE (Opción B) ======== -->
+    <!-- Mantengo id="subscribe-form" para que tu JS lo encuentre -->
+    <form id="subscribe-form" class="form"
+          action="https://assets.mailerlite.com/jsonp/1795427/forms/165612162877752733/subscribe"
+          method="post" target="ml_iframe">
+      <label for="ml-email">Email</label>
+      <div class="row">
+        <!-- IMPORTANTE: name="fields[email]" -->
+        <input id="ml-email" type="email" name="fields[email]" placeholder="tu@email.com" required autocomplete="email"/>
+        <button type="submit">Embarcar</button>
+      </div>
+
+      <div class="consents">
+        <label class="ck">
+          <input id="accept-privacy" type="checkbox" required>
+          Acepto la <a href="/privacy" target="_blank" rel="noopener">Política de Privacidad</a>
+        </label>
+      </div>
+
+      <!-- Requeridos por ML -->
+      <input type="hidden" name="ml-submit" value="1">
+      <input type="hidden" name="anticsrf" value="true">
+      <div id="err" class="error" style="display:none"></div>
+      <p class="hint">Puedes darte de baja cuando quieras.</p>
+    </form>
+    <!-- submit en segundo plano para no romper la animación -->
+    <iframe name="ml_iframe" style="display:none"></iframe>
+    <!-- ======== /FORMULARIO MAILERLITE ======== -->
+
+    <footer class="row">
+      <div class="small chip"></div>
+      <div class="small chip"></div>
+    </footer>
+  </div>
+</main>
+
+<!-- OVERLAY TV -->
+<div id="tv" class="tv" aria-live="polite" style="display:none;">
+  <div class="tv-frame">
+    <div class="tv-glass">
+      <video id="tvBg" playsinline muted preload="auto"></video>
+      <pre id="tvText" class="tv-text"></pre>
+      <div class="crt-noise" aria-hidden="true"></div>
+      <div class="scanlines" aria-hidden="true"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ LÓGICA TV / TYPEWRITER (una sola versión sólida) ============ -->
+<script>
+(function(){
+  var fullV = document.getElementById('fullVideo');
+  var tv    = document.getElementById('tv');
+  var tvBg  = document.getElementById('tvBg');
+  var tvTxt = document.getElementById('tvText');
+  if (!fullV || !tv || !tvBg || !tvTxt) return;
+
+  // Fuente de vídeo para TV (elige el primero que cargue)
+  var _tvCandidates = ['tv.mp4','tv.webm','tv.mov'];
+  var _tvSrcPromise = new Promise(function(resolve){
+    var i=0;
+    function tryNext(){
+      var v=document.createElement('video');
+      v.preload='auto'; v.muted=true; v.playsInline=true; v.src=_tvCandidates[i];
+      var done=false;
+      function ok(){ if(done) return; done=true; resolve(_tvCandidates[i]); cleanup(); }
+      function err(){ if(done) return; i++; (i<_tvCandidates.length) ? tryNext() : (resolve(_tvCandidates[0]), cleanup()); }
+      function cleanup(){ v.removeEventListener('canplaythrough', ok); v.removeEventListener('error', err); }
+      v.addEventListener('canplaythrough', ok, { once:true });
+      v.addEventListener('error', err, { once:true });
+      try{ v.load(); }catch(_){}
+      setTimeout(ok, 500);
+    }
+    tryNext();
+  });
+
+  // Arrancar TV cuando acaben las puertas
+  var entered=false;
+  function enterTV(){
+    if (!window.doorsArmed) return;        // <- usa la variable global
+    if(entered) return; entered=true;
+    try{ document.documentElement.classList.add('tv-on'); }catch(_){}
+    try{ window.scrollTo(0,0); }catch(_){}
+    tv.style.display='block';
+    tv.style.opacity='0';
+    tv.style.transition='opacity .18s linear';
+    _tvSrcPromise.then(function(src){
+      tvBg.src = src; tvBg.muted = true; tvBg.playsInline = true;
+      try{ tvBg.currentTime = 0; }catch(_){}
+      var p = tvBg.play && tvBg.play(); if (p && p.catch) p.catch(function(){});
+      var ready = function(){ requestAnimationFrame(function(){ tv.style.opacity='1'; }); beginDetectAndType(); };
+      (tvBg.readyState >= 3) ? ready() : tvBg.addEventListener('canplay', ready, { once:true });
+    });
+  }
+  fullV.addEventListener('ended', enterTV, { once:true });
+  fullV.addEventListener('error', enterTV, { once:true });
+  // Watchdog por si el evento no llega
+  fullV.addEventListener('playing', function(){
+    var wd=setInterval(function(){
+      try{ if(fullV.duration && (fullV.duration - fullV.currentTime) < 0.4){ enterTV(); clearInterval(wd); } }catch(_){}
+    }, 120);
+  }, { once:true });
+
+  function beginDetectAndType(){
+    var canvas = document.createElement('canvas');
+    var ctx = canvas.getContext('2d', { willReadFrequently: true });
+    canvas.width = 120; canvas.height = 68;
+
+    var placed=false, started=false, stable=0, lastBox=null;
+    var delayReady=false;
+    setTimeout(function(){ delayReady=true; if (placed && !started){ started=true; typewriter(); } }, 3500);
+
+    function isGreenish(r,g,b){ return g > 70 && g > r*1.2 && g > b*1.2; }
+    function findBox(){
+      var w=canvas.width, h=canvas.height;
+      ctx.drawImage(tvBg, 0, 0, w, h);
+      var x0=Math.floor(w*0.05), y0=Math.floor(h*0.10);
+      var ww=Math.floor(w*0.9),  hh=Math.floor(h*0.8);
+      var data = ctx.getImageData(x0,y0,ww,hh).data;
+      var minX=ww, minY=hh, maxX=0, maxY=0, hits=0, total=0;
+      for (var i=0;i<data.length;i+=12){
+        var r=data[i], g=data[i+1], b=data[i+2];
+        if (isGreenish(r,g,b)){
+          hits++;
+          var idx=i/4, px=idx%ww, py=(idx-px)/ww;
+          if (px<minX) minX=px; if (py<minY) minY=py;
+          if (px>maxX) maxX=px; if (py>maxY) maxY=py;
+        }
+        total++;
+      }
+      if (hits/Math.max(1,total) < 0.06) return null;
+      var padX=Math.floor(ww*0.02), padY=Math.floor(hh*0.02);
+      minX=Math.max(0,minX-padX); minY=Math.max(0,minY-padY);
+      maxX=Math.min(ww-1,maxX+padX); maxY=Math.min(hh-1,maxY+padY);
+      return { x:(x0+minX)/w, y:(y0+minY)/h, w:(maxX-minX)/w, h:(maxY-minY)/h };
+    }
+
+    function applyBox(box){
+      var pad=0.11, extraDown=0.06;
+      var l=(box.x + pad*box.w)*100;
+      var t=(box.y + (pad+extraDown)*box.h)*100;
+      var r=(1 - box.x - box.w + pad*box.w)*100;
+      var b=(1 - box.y - box.h + pad*box.h)*100;
+      tvTxt.style.left=l+'%'; tvTxt.style.top=t+'%';
+      tvTxt.style.right=r+'%'; tvTxt.style.bottom=b+'%';
+      tvTxt.style.display='block';
+      placed=true; if (delayReady && !started){ started=true; typewriter(); }
+    }
+
+    (function tick(){
+      if (!placed){
+        var box=findBox();
+        if (box){
+          if (!lastBox){ lastBox=box; stable=1; }
+          else {
+            var dx=Math.abs(box.x-lastBox.x)+Math.abs(box.y-lastBox.y)+Math.abs(box.w-lastBox.w)+Math.abs(box.h-lastBox.h);
+            stable = (dx<0.08) ? (stable+1) : 1;
+            lastBox=box;
+          }
+          if (stable>=2){ applyBox(lastBox); return; }
+        }
+        requestAnimationFrame(tick);
+      }
+    })();
+
+    setTimeout(function(){ if (!placed){ applyBox({x:0.30,y:0.20,w:0.40,h:0.55}); } }, 1200);
+  }
+
+  function typewriter(){
+    var lines=[
+      "Viaje Iniciado",
+      "",
+      "Vale la pena tomar el riesgo.",
+      "Al principio impresiona. A veces da un poco de miedo.",
+      "Pero merece la pena.",
+      "Somos como tú: curiosos, inquietos, con ganas de construir.",
+      "Aquí te contaremos, sin humo:",
+      "— cómo avanzan nuestros proyectos (cada uno a su ritmo),",
+      "— habilidades y atajos con IA para crear más rápido,",
+      "— ideas nuevas, pruebas y lanzamientos antes que nadie.",
+      "Solo hay que meterse y disfrutar del proceso."
+    ];
+    var TYPE_MS=34, GAP_LINE=330;
+    var i=0, buf="";
+    (function typeLine(){
+      if (i>=lines.length){ try{ tvBg.pause(); }catch(_){ } return; }
+      var line=lines[i++], j=0;
+      (function tick(){
+        if (j<line.length){
+          buf+=line[j++];
+          tvTxt.textContent = buf + (j%2 ? "▋" : " ");
+          tvTxt.scrollTop = tvTxt.scrollHeight;
+          setTimeout(tick, TYPE_MS);
+        } else {
+          buf += (i<lines.length ? "\n" : "");
+          tvTxt.textContent = buf;
+          tvTxt.scrollTop = tvTxt.scrollHeight;
+          setTimeout(typeLine, GAP_LINE);
+        }
+      })();
+    })();
+  }
+})();
+</script>
+<!-- ============ /LÓGICA TV ============ -->
+
+<!-- ============ WIRE-UP DEL FORM + ANIMACIÓN DE PUERTAS ============ -->
+<script>
+(function(){
+  // Variable GLOBAL para que otros scripts (TV) sepan que se ha enviado el form
+  window.doorsArmed = false;
+
+  var form  = document.getElementById('subscribe-form');
+  var loopV = document.getElementById('loopVideo');
+  var fullV = document.getElementById('fullVideo');
+
+  if (!form || !loopV || !fullV) return;
+
+  // Asegura el loop de fondo
+  try{ loopV.muted=true; loopV.playsInline=true; loopV.loop=true; loopV.autoplay=true; loopV.play?.(); }catch(_){}
+
+  function onSubmit(ev){
+    // ¡NO hacemos preventDefault!: dejamos que el form se envíe a MailerLite (target=ml_iframe)
+    window.doorsArmed = true;
+
+    // UI botón
+    try{
+      var btn = form.querySelector('button[type="submit"]');
+      if (btn){
+        if (!btn.dataset.originalText) btn.dataset.originalText = btn.textContent.trim();
+        btn.textContent = "Embarcando…";
+        btn.disabled = true;
+        btn.classList.add("loading");
+        btn.setAttribute("aria-busy","true");
+      }
+    }catch(_){}
+
+    // Puertas por encima del loop
+    try {
+      fullV.style.display='block';
+      fullV.style.transition='opacity .18s linear';
+      fullV.style.opacity='1';
+      try{ fullV.currentTime=0; }catch(_){}
+      var p = fullV.play && fullV.play(); if (p && p.catch) p.catch(function(){});
+      loopV?.pause?.();
+    }catch(_){}
+  }
+
+  // Escucha el submit (deja pasar el envío)
+  form.addEventListener('submit', onSubmit, true);
+})();
+</script>
+<!-- ============ /WIRE-UP ============ -->
+
+<!-- Comprobación rápida de assets de vídeo -->
+<script>
+(function(){
+  function head(url){ return fetch(url, { method:'HEAD' }).then(r => r.ok).catch(_=>false); }
+  Promise.all([head('loop.mp4'), head('full.mp4')]).then(function(arr){
+    var miss=[]; if(!arr[0]) miss.push('loop.mp4'); if(!arr[1]) miss.push('full.mp4');
+    if(miss.length){
+      var h=document.createElement('div'); h.style.cssText='position:fixed;left:12px;bottom:12px;z-index:999999;background:#000a;color:#ffdede;padding:8px 10px;border:1px solid #f77;border-radius:8px;font:600 12px ui-monospace,monospace;';
+      h.textContent='Faltan archivos de vídeo: ' + miss.join(', ') + ' (colócalos en la raíz).';
+      document.body.appendChild(h);
+      setTimeout(function(){ try{ h.remove(); }catch(_){} }, 8000);
+    }
+  });
+})();
+</script>
+
+</body>
+</html>
+
